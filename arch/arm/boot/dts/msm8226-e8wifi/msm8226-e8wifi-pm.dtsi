@@ -29,6 +29,17 @@
 			status = "disable";
 		};
 
+		/*
+		 * Deadboot HITL: post-Track1 sleep deaths are pon_3 KPDPWR+RESIN
+		 * S2 HARD (POFF 0x20), not PS_HOLD. Disarm S2 so suspend hang
+		 * cannot hard-reset; pon_1 power long-press Warm remains.
+		 */
+		qcom,power-on@800 {
+			qcom,pon_3 {
+				qcom,support-reset = <0>;
+			};
+		};
+
 		qcom,charger {
 			qcom,usb-chgpth@1300 {
 				status = "okay";
