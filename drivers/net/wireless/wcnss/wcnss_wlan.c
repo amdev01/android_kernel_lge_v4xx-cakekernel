@@ -78,6 +78,30 @@ static int do_not_cancel_vote = WCNSS_CONFIG_UNSPECIFIED;
 module_param(do_not_cancel_vote, int, S_IWUSR | S_IRUGO);
 MODULE_PARM_DESC(do_not_cancel_vote, "Do not cancel votes for wcnss");
 
+/*
+ * Wifi G Pads (e7wifi/e8wifi) have no modem XO after MSS DT-disable.
+ * Keep Iris/WCNSS APPS votes across post_bootup so system-PC suspend
+ * does not PS_HOLD. LTE SKUs leave the CAF default (cancel after boot).
+ * Cmdline wcnsscore.do_not_cancel_vote= still wins if already set.
+ */
+static void wcnss_maybe_force_keep_vote(void)
+{
+	if (do_not_cancel_vote != WCNSS_CONFIG_UNSPECIFIED)
+		return;
+	if (of_machine_is_compatible("qcom,msm8226-e7wifi") ||
+	    of_machine_is_compatible("qcom,msm8226-e8wifi")) {
+		do_not_cancel_vote = 1;
+		pr_info("wcnss: wifi SKU — keeping APPS Iris/WCNSS vote (do_not_cancel_vote=1)\n");
+	}
+}
+
+int wcnss_do_not_cancel_vote(void)
+{
+	wcnss_maybe_force_keep_vote();
+	return do_not_cancel_vote == 1;
+}
+EXPORT_SYMBOL(wcnss_do_not_cancel_vote);
+
 static DEFINE_SPINLOCK(reg_spinlock);
 
 #define MSM_RIVA_PHYS			0x03204000
@@ -1117,6 +1141,8 @@ static void wcnss_smd_notify_event(void *data, unsigned int event)
 
 static void wcnss_post_bootup(struct work_struct *work)
 {
+	wcnss_maybe_force_keep_vote();
+
 	if (do_not_cancel_vote == 1) {
 		pr_info("%s: Keeping APPS vote for Iris & WCNSS\n", __func__);
 		return;
@@ -2964,6 +2990,8 @@ static struct platform_driver wcnss_wlan_driver = {
 static int __init wcnss_wlan_init(void)
 {
 	int ret = 0;
+
+	wcnss_maybe_force_keep_vote();
 
 	platform_driver_register(&wcnss_wlan_driver);
 	platform_driver_register(&wcnss_wlan_ctrl_driver);
