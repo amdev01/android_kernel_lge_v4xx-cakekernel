@@ -276,7 +276,11 @@ static void msm_restart_prepare(const char *cmd)
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_HARD_RESET);
 
 	if (cmd != NULL) {
-		if (!strncmp(cmd, "bootloader", 10)) {
+		if (!strncmp(cmd, "bootloader", 10) ||
+		    !strncmp(cmd, "download", 8)) {
+			/* LG LAF (0x6C616664). TWRP's Download item uses
+			 * "download"; "bootloader" is the older reason.
+			 * Qualcomm EDL stays on "edl" only. */
 			__raw_writel(0x6C616664, restart_reason);
 		} else if (!strncmp(cmd, "recovery", 8)) {
 			__raw_writel(0x77665502, restart_reason);
