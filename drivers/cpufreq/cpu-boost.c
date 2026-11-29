@@ -25,6 +25,7 @@
 #include <linux/slab.h>
 #include <linux/input.h>
 #include <linux/time.h>
+#include <linux/suspend.h>
 
 struct cpu_sync {
 	struct delayed_work boost_rem;
@@ -57,6 +58,9 @@ module_param(input_boost_ms, uint, 0644);
 
 static u64 last_input_time;
 #define MIN_INPUT_INTERVAL (150 * USEC_PER_MSEC)
+
+/* Set around suspend so input events do not re-queue boost work. */
+static bool cpuboost_suspended;
 
 /*
  * The CPUFREQ_ADJUST notifier is used to override the current policy min to
@@ -221,9 +225,24 @@ static void do_input_boost(struct work_struct *work)
 	struct cpu_sync *i_sync_info;
 	struct cpufreq_policy policy;
 
+	if (cpuboost_suspended)
+		return;
+
+	/*
+	 * Never call cancel_delayed_work_sync() while holding
+	 * get_online_cpus(): that keeps cpu_hotplug.refcount > 0, so an
+	 * in-flight cpu_up/cpu_down (custom governors) stuck in
+	 * cpu_hotplug_begin() keeps cpu_add_remove_lock, and
+	 * cpu_hotplug_disable_before_freeze() deadlocks → PM suspend
+	 * never returns → libsuspend/Watchdog blank.
+	 */
+	for_each_possible_cpu(i) {
+		i_sync_info = &per_cpu(sync_info, i);
+		cancel_delayed_work_sync(&i_sync_info->input_boost_rem);
+	}
+
 	get_online_cpus();
 	for_each_online_cpu(i) {
-
 		i_sync_info = &per_cpu(sync_info, i);
 		ret = cpufreq_get_policy(&policy, i);
 		if (ret)
@@ -231,7 +250,6 @@ static void do_input_boost(struct work_struct *work)
 		if (policy.cur >= input_boost_freq)
 			continue;
 
-		cancel_delayed_work_sync(&i_sync_info->input_boost_rem);
 		i_sync_info->input_boost_min = input_boost_freq;
 		cpufreq_update_policy(i);
 		queue_delayed_work_on(i_sync_info->cpu, cpu_boost_wq,
@@ -246,7 +264,7 @@ static void cpuboost_input_event(struct input_handle *handle,
 {
 	u64 now;
 
-	if (!input_boost_freq)
+	if (!input_boost_freq || cpuboost_suspended)
 		return;
 
 	now = ktime_to_us(ktime_get());
@@ -259,6 +277,49 @@ static void cpuboost_input_event(struct input_handle *handle,
 	queue_work(cpu_boost_wq, &input_boost_work);
 	last_input_time = ktime_to_us(ktime_get());
 }
+
+/*
+ * Flush boost work before cpu_hotplug_pm_callback (priority 0) takes
+ * cpu_add_remove_lock in cpu_hotplug_disable_before_freeze().
+ */
+static int cpuboost_pm_notifier(struct notifier_block *nb,
+			       unsigned long event, void *unused)
+{
+	unsigned int cpu;
+	struct cpu_sync *s;
+
+	switch (event) {
+	case PM_SUSPEND_PREPARE:
+	case PM_HIBERNATION_PREPARE:
+		cpuboost_suspended = true;
+		cancel_work_sync(&input_boost_work);
+		for_each_possible_cpu(cpu) {
+			unsigned long flags;
+
+			s = &per_cpu(sync_info, cpu);
+			spin_lock_irqsave(&s->lock, flags);
+			s->pending = false;
+			spin_unlock_irqrestore(&s->lock, flags);
+			cancel_delayed_work_sync(&s->input_boost_rem);
+			cancel_delayed_work_sync(&s->boost_rem);
+			s->input_boost_min = 0;
+			s->boost_min = 0;
+		}
+		break;
+	case PM_POST_SUSPEND:
+	case PM_POST_HIBERNATION:
+		cpuboost_suspended = false;
+		break;
+	default:
+		break;
+	}
+	return NOTIFY_OK;
+}
+
+static struct notifier_block cpuboost_pm_nb = {
+	.notifier_call = cpuboost_pm_notifier,
+	.priority = 1, /* before cpu_hotplug_pm_callback (0) */
+};
 
 static int cpuboost_input_connect(struct input_handler *handler,
 		struct input_dev *dev, const struct input_device_id *id)
@@ -360,6 +421,10 @@ static int cpu_boost_init(void)
 	ret = input_register_handler(&cpuboost_input_handler);
 	if (ret)
 		pr_err("Cannot register cpuboost input handler.\n");
+
+	ret = register_pm_notifier(&cpuboost_pm_nb);
+	if (ret)
+		pr_err("Cannot register cpuboost pm notifier.\n");
 
 	return ret;
 }
