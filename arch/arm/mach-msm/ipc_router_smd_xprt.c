@@ -16,6 +16,7 @@
 #define DEBUG
 
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/types.h>
 
@@ -24,6 +25,25 @@
 
 #include "ipc_router.h"
 #include "smd_private.h"
+
+/* Wi-Fi SKUs disable qcom,mss in DT; never subsystem_get("modem"). */
+static bool msm_ipc_modem_pil_available(void)
+{
+	static int cached = -1;
+	struct device_node *np;
+
+	if (cached >= 0)
+		return !!cached;
+
+	np = of_find_compatible_node(NULL, NULL, "qcom,pil-q6v5-mss");
+	if (!np) {
+		cached = 0;
+		return false;
+	}
+	cached = of_device_is_available(np) ? 1 : 0;
+	of_node_put(np);
+	return !!cached;
+}
 
 static int msm_ipc_router_smd_xprt_debug_mask;
 module_param_named(debug_mask, msm_ipc_router_smd_xprt_debug_mask,
@@ -502,9 +522,18 @@ void *msm_ipc_load_default_node(void)
 {
 	void *pil = NULL;
 	const char *peripheral;
+	static bool skipped_logged;
 
 	peripheral = smd_edge_to_subsystem(SMD_APPS_MODEM);
 	if (peripheral && !strncmp(peripheral, "modem", 6)) {
+		if (!msm_ipc_modem_pil_available()) {
+			if (!skipped_logged) {
+				pr_info("%s: skipping modem PIL (MSS disabled)\n",
+					__func__);
+				skipped_logged = true;
+			}
+			return NULL;
+		}
 		pil = subsystem_get(peripheral);
 		if (IS_ERR(pil)) {
 			pr_err("%s: Failed to load %s\n",
