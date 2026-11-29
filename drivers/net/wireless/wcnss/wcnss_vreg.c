@@ -32,6 +32,8 @@ static LIST_HEAD(power_on_lock_list);
 static DEFINE_MUTEX(list_lock);
 static DEFINE_SEMAPHORE(wcnss_power_on_lock);
 static int auto_detect;
+/* Wifi SKU CXO sleep-set stand-in (kept prepared; never clk_put). */
+static struct clk *wcnss_xo_hold;
 
 #define MSM_RIVA_PHYS           0x03204000
 #define MSM_PRONTO_PHYS         0xfb21b000
@@ -389,7 +391,20 @@ xo_configure:
 		reg &= ~(WCNSS_PMU_CFG_GC_BUS_MUX_SEL_TOP |
 				WCNSS_PMU_CFG_IRIS_XO_CFG);
 		writel_relaxed(reg, pmu_conf_reg);
-		clk_disable_unprepare(clk);
+
+		/*
+		 * CAF drops xo after Iris setup. On wifi (MSS off) that leaves
+		 * CXO sleep-set at 0 and system-PC suspend PS_HOLDs. Keep the
+		 * WCNSS "xo" / cxo_wlan_clk voter prepared as the modem
+		 * stand-in when do_not_cancel_vote is forced for e7/e8wifi.
+		 */
+		if (wcnss_do_not_cancel_vote() && !wcnss_xo_hold) {
+			wcnss_xo_hold = clk;
+			clk = NULL;
+			pr_info("wcnss: holding CXO sleep-set via xo (wifi stand-in)\n");
+		} else {
+			clk_disable_unprepare(clk);
+		}
 
 		if ((!use_48mhz_xo && auto_detect == WCNSS_XO_INVALID)
 				|| auto_detect ==  WCNSS_XO_19MHZ) {
@@ -423,7 +438,8 @@ xo_configure:
 	msleep(20);
 
 fail:
-	clk_put(clk);
+	if (clk)
+		clk_put(clk);
 
 	if (clk_rf != NULL)
 		clk_put(clk_rf);
