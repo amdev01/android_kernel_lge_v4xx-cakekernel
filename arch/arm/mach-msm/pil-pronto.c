@@ -360,12 +360,6 @@ static void wcnss_post_bootup(struct work_struct *work)
 	struct platform_device *pdev = wcnss_get_platform_device();
 	struct wcnss_wlan_config *pwlanconfig = wcnss_get_wlan_config();
 
-	/* Mirror wcnss_wlan.c: SSR must not undo wifi keep-vote. */
-	if (wcnss_do_not_cancel_vote()) {
-		pr_info("%s: Keeping APPS vote for Iris & WCNSS\n", __func__);
-		return;
-	}
-
 	wcnss_wlan_power(&pdev->dev, pwlanconfig, WCNSS_WLAN_SWITCH_OFF, NULL);
 }
 

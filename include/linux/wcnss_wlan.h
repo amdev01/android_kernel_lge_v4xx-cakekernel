@@ -68,8 +68,6 @@ int wcnss_wlan_power(struct device *dev,
 				struct wcnss_wlan_config *cfg,
 				enum wcnss_opcode opcode,
 				int *iris_xo_mode_set);
-/* True when Iris/WCNSS APPS votes must survive post_bootup (wifi SKUs). */
-int wcnss_do_not_cancel_vote(void);
 int wcnss_req_power_on_lock(char *driver_name);
 int wcnss_free_power_on_lock(char *driver_name);
 unsigned int wcnss_get_serial_number(void);
