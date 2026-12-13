@@ -798,7 +798,7 @@ void sme_RrmProcessBeaconReportReqInd(tpAniSirGlobal pMac, void *pMsgBuf)
    smsLog( pMac, LOGE, "Received Beacon report request ind Channel = %d", pBeaconReq->channelInfo.channelNum );
 #endif
 
-   if (pBeaconReq->channelList.numChannels > SIR_ESE_MAX_MEAS_IE_REQS) {
+   if (pBeaconReq->channelList.numChannels > SIR_CCX_MAX_MEAS_IE_REQS) {
         smsLog( pMac, LOGP, "Beacon report request numChannels: %u exceeds "
                "max num channels", pBeaconReq->channelList.numChannels);
         return;

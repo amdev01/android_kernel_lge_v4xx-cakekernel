@@ -8010,14 +8010,14 @@ eHalStatus csrScanSavePreferredNetworkFound(tpAniSirGlobal pMac,
        smsLog(pMac, LOGE,
               FL("Incorrect len: %d, may leads to int overflow, uLen %d"),
               pPrefNetworkFoundInd->frameLength, uLen);
-       vos_mem_vfree(pParsedFrame);
+       vos_mem_free(pParsedFrame);
        return eHAL_STATUS_FAILURE;
    }
 
    if (uLen > (UINT_MAX - sizeof(tCsrScanResult))) {
        smsLog(pMac, LOGE, FL("Incorrect len: %d, may leads to int overflow, uLen %d"),
               pPrefNetworkFoundInd->frameLength, uLen);
-       vos_mem_vfree(pParsedFrame);
+       vos_mem_free(pParsedFrame);
        return eHAL_STATUS_FAILURE;
    }
 
