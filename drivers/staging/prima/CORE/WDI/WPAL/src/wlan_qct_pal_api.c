@@ -234,7 +234,7 @@ void *wpalDmaMemoryAllocate(wpt_uint32 size, void **ppPhysicalAddr)
    if ( NULL == pv ) 
    {
      WPAL_TRACE(eWLAN_MODULE_PAL, eWLAN_PAL_TRACE_LEVEL_ERROR, 
-                 "%s Unable to allocate DMA buffer\n", __func__);
+                 "%s Unable to allocate DMA buffer", __func__);
      return NULL;
    }
 
@@ -430,7 +430,7 @@ void wpalWcnssResetIntr(void)
 
 /*---------------------------------------------------------------------------
     wpalFwDumpReq -  Trigger the dump commands to Firmware
-
+     
     Param:
        cmd - Command No. to execute
        arg1 - argument 1 to cmd

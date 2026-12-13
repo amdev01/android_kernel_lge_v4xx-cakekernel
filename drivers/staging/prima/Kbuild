@@ -45,7 +45,7 @@ ifeq ($(KERNEL_BUILD), 0)
 
 	#Flag to enable new Linux Regulatory implementation
         #Qualcomm default is y , LG change to "n" according to Qualcomm guide.
-	CONFIG_ENABLE_LINUX_REG := n 
+	CONFIG_ENABLE_LINUX_REG := n
 
 endif
 
@@ -541,10 +541,12 @@ CDEFINES :=	-DANI_BUS_TYPE_PLATFORM=1 \
 		-DWLAN_FEATURE_GTK_OFFLOAD \
 		-DWLAN_WAKEUP_EVENTS \
 	        -DWLAN_KD_READY_NOTIFIER \
+		-DWLAN_NL80211_TESTMODE \
 		-DFEATURE_WLAN_BATCH_SCAN \
-		-DCUSTOMER_LGE \
 		-DFEATURE_WLAN_LPHB \
-		-DFEATURE_WLAN_CH144
+                -DFEATURE_WLAN_PAL_TIMER_DISABLE \
+                -DFEATURE_WLAN_PAL_MEM_DISABLE \
+                -DFEATURE_WLAN_CH144
 
 ifneq ($(CONFIG_PRONTO_WLAN),)
 CDEFINES += -DWCN_PRONTO

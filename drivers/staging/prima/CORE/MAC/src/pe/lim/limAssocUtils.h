@@ -91,6 +91,7 @@ tSirRetStatus limPopulatePeerRateSet(tpAniSirGlobal pMac,
                                                                 tANI_U8 basicOnly,
                                                                 tpPESession psessionEntry);
 #endif
+
 #ifdef WLAN_FEATURE_11AC
 tSirRetStatus limPopulateOwnRateSet(tpAniSirGlobal pMac,
                                          tpSirSupportedRates pRates,

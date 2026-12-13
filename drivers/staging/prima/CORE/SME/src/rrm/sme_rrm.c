@@ -307,11 +307,11 @@ static eHalStatus sme_RrmSendBeaconReportXmitInd( tpAniSirGlobal pMac,
    beacon report information in one custom event;
 
   \param  - pMac -      Pointer to the Hal Handle.
-          - sessionId  - Session id
-          - channel     - scan results belongs to this channel
-          - pResultArr - scan result.
-          - measurementDone - flag to indicate that the measurement is done.
-          - bss_count - number of bss found
+              - sessionId  - Session id
+              - channel     - scan results belongs to this channel
+              - pResultArr - scan result.
+              - measurementDone - flag to indicate that the measurement is done.
+              - bss_count - number of bss found
   \return - 0 for success, non zero for failure
 
   --------------------------------------------------------------------------*/
@@ -437,7 +437,7 @@ static eHalStatus sme_CcxSendBeaconReqScanResults(tpAniSirGlobal pMac,
                 pBcnReport->numBss, msgCounter, bssCounter, pBcnReport->flag);
 
        roamInfo.pCcxBcnReportRsp = pBcnReport;
-       status = csrRoamCallCallback(pMac, sessionId, &roamInfo,
+       csrRoamCallCallback(pMac, sessionId, &roamInfo,
                            0, eCSR_ROAM_CCX_BCN_REPORT_IND, 0);
 
        /* Free the memory allocated to IE */
@@ -561,18 +561,7 @@ static eHalStatus sme_RrmSendScanResult( tpAniSirGlobal pMac,
    pScanResult = sme_ScanResultGetFirst(pMac, pResult);
 
    if( NULL == pScanResult && measurementDone )
-   {
-#if defined(FEATURE_WLAN_CCX_UPLOAD)
-        status = sme_CcxSendBeaconReqScanResults(pMac,
-                                                 sessionId,
-                                                 chanList[0],
-                                                 NULL,
-                                                 measurementDone,
-                                                 0);
-#else
-        status = sme_RrmSendBeaconReportXmitInd( pMac, NULL, measurementDone, 0 );
-#endif /*FEATURE_WLAN_CCX_UPLOAD*/
-   }
+      status = sme_RrmSendBeaconReportXmitInd( pMac, NULL, measurementDone, 0 );
 
    counter=0;
    while (pScanResult)
@@ -759,7 +748,7 @@ eHalStatus sme_RrmIssueScanReq( tpAniSirGlobal pMac )
 #endif
        }
    }
-   else if (eSIR_BEACON_TABLE == scanType)  /* beacon table */
+   else if (2 == scanType)  /* beacon table */
    {
        if ((pSmeRrmContext->currentIndex + 1) < pSmeRrmContext->channelList.numOfChannels)
        {

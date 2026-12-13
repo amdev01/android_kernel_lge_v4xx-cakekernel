@@ -18,7 +18,7 @@
   * TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
   * PERFORMANCE OF THIS SOFTWARE.
 */
-/*
+/** ------------------------------------------------------------------------- *
 * Copyright (c) 2012 Qualcomm Atheros, Inc.
 * All Rights Reserved.
 * Qualcomm Atheros Confidential and Proprietary.
@@ -378,7 +378,7 @@ typedef enum
 // The above params are used for scripts.
    NUM_2_4GHZ_CHANNELS,
 }eRfChannels_2_4GHz;
-
+	
 enum
 {
    NV_CHANNEL_DISABLE,

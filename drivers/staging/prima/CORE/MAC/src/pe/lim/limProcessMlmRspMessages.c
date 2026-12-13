@@ -834,23 +834,9 @@ limProcessMlmAssocCnf(tpAniSirGlobal pMac, tANI_U32 *pMsgBuf)
     if (((tLimMlmAssocCnf *) pMsgBuf)->resultCode != eSIR_SME_SUCCESS)
     {
         // Association failure
-        PELOG1(limLog(pMac, LOG1,
-              FL("SessionId:%d Association failure resultCode: resultCode:%d"
-              "limSmeState:%d"), psessionEntry->peSessionId,
-              ((tLimMlmAssocCnf *) pMsgBuf)->resultCode,
-              psessionEntry->limSmeState);)
-
-        /* If driver gets deauth when its waiting for ADD_STA_RSP then we need
-        * to do DEL_STA followed by DEL_BSS. So based on below reason-code here
-        * we decide whether to do only DEL_BSS or DEL_STA + DEL_BSS
-        */
-        if(((tLimMlmAssocCnf *) pMsgBuf)->resultCode
-                       != eSIR_SME_JOIN_DEAUTH_FROM_AP_DURING_ADD_STA)
-        {
-             psessionEntry->limSmeState = eLIM_SME_JOIN_FAILURE_STATE;
-        }
-        MTRACE(macTrace(pMac, TRACE_CODE_SME_STATE, psessionEntry->peSessionId,
-        pMac->lim.gLimSmeState));
+        PELOG1(limLog(pMac, LOG1, FL("*** Association failure ***"));)
+        psessionEntry->limSmeState = eLIM_SME_JOIN_FAILURE_STATE;
+        MTRACE(macTrace(pMac, TRACE_CODE_SME_STATE, psessionEntry->peSessionId, pMac->lim.gLimSmeState));
         /**
          * Need to send Join response with
          * Association failure to Host.
@@ -1896,19 +1882,7 @@ void limProcessStaMlmAddStaRsp( tpAniSirGlobal pMac, tpSirMsgQ limMsgQ ,tpPESess
     {
       PELOGE(limLog(pMac, LOGE,
            FL("Received Deauth frame in ADD_STA_RESP state"));)
-      if (eHAL_STATUS_SUCCESS == pAddStaParams->status)
-      {
-          PELOGE(limLog(pMac, LOGE,
-              FL("ADD_STA success, send update result code with"
-                  "eSIR_SME_JOIN_DEAUTH_FROM_AP_DURING_ADD_STA staIdx: %d"
-                  "limMlmState: %d"), pAddStaParams->staIdx,
-                   psessionEntry->limMlmState);)
-          mlmAssocCnf.resultCode =
-               (tSirResultCodes) eSIR_SME_JOIN_DEAUTH_FROM_AP_DURING_ADD_STA;
-          psessionEntry->staId = pAddStaParams->staIdx;
-          goto end;
-      }
-
+       pAddStaParams->status = eHAL_STATUS_FAILURE;
     }
 
     if ( eHAL_STATUS_SUCCESS == pAddStaParams->status )
@@ -2026,8 +2000,7 @@ void limProcessMlmDelBssRsp( tpAniSirGlobal pMac, tpSirMsgQ limMsgQ,tpPESession 
         if ( eSIR_SUCCESS != limSendExcludeUnencryptInd(pMac, TRUE, psessionEntry) )
         {
             limLog( pMac, LOGE,
-                    FL( "Could not send down Exclude Unencrypted Indication!" ),
-                    psessionEntry->limMlmState );
+                    FL( "Could not send down Exclude Unencrypted Indication!" ) );
         }
     }
 #endif
@@ -3219,8 +3192,7 @@ void limProcessMlmAddBssRsp( tpAniSirGlobal pMac, tpSirMsgQ limMsgQ )
         if ( eSIR_SUCCESS != limSendExcludeUnencryptInd(pMac, FALSE, psessionEntry) )
         {
             limLog( pMac, LOGE,
-                    FL( "Could not send down Exclude Unencrypted Indication!" ),
-                    psessionEntry->limMlmState );
+                    FL( "Could not send down Exclude Unencrypted Indication!" ) );
         }
     }
 #endif
@@ -3547,6 +3519,7 @@ void limProcessInitScanRsp(tpAniSirGlobal pMac,  void *body)
                  */
                 pMac->lim.gLimNumOfConsecutiveBkgndScanFailure = 0;
                 pMac->lim.gLimNumOfBackgroundScanSuccess += 1;
+                pMac->lim.probeCounter = 0;
             }
             limContinueChannelScan(pMac);
             break;
@@ -4113,7 +4086,7 @@ void limProcessMlmHalAddBARsp( tpAniSirGlobal pMac,
     // Allocate for LIM_MLM_ADDBA_CNF
     pMlmAddBACnf = vos_mem_malloc(sizeof(tLimMlmAddBACnf));
     if ( NULL == pMlmAddBACnf ) {
-        limLog( pMac, LOGP, FL(" AllocateMemory failed with error code %d"));
+        limLog( pMac, LOGP, FL(" AllocateMemory failed for pMlmAddBACnf"));
         vos_mem_free(limMsgQ->bodyptr);
         limMsgQ->bodyptr = NULL;
         return;
@@ -4908,7 +4881,7 @@ void limProcessRxScanEvent(tpAniSirGlobal pMac, void *buf)
     tSirScanOffloadEvent *pScanEvent = (tSirScanOffloadEvent *) buf;
 
     VOS_TRACE(VOS_MODULE_ID_PE, VOS_TRACE_LEVEL_INFO,
-            "scan_id = %lu", pScanEvent->scanId);
+            "scan_id = %u", pScanEvent->scanId);
 
     switch (pScanEvent->event)
     {
@@ -4924,6 +4897,6 @@ void limProcessRxScanEvent(tpAniSirGlobal pMac, void *buf)
         case SCAN_EVENT_PREEMPTED:
         default:
             VOS_TRACE(VOS_MODULE_ID_PE, VOS_TRACE_LEVEL_DEBUG,
-                    "Received unhandled scan event %lu", pScanEvent->event);
+                    "Received unhandled scan event %u", pScanEvent->event);
     }
 }
