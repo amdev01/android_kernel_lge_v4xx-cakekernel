@@ -2830,7 +2830,6 @@ REG_VARIABLE( CFG_TDLS_EXTERNAL_CONTROL, WLAN_PARAM_Integer,
                 CFG_ENABLE_MEMORY_DEBUG_MIN,
                 CFG_ENABLE_MEMORY_DEBUG_MAX ),
 #endif
-};
 
    REG_VARIABLE_STRING( CFG_OVERRIDE_COUNTRY_CODE, WLAN_PARAM_String,
                 hdd_config_t, overrideCountryCode,
