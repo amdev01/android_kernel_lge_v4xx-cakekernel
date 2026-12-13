@@ -17,6 +17,7 @@
 
 #include <asm/elf.h>
 #include <asm/cacheflush.h>
+#include <asm/opcodes.h>
 #include <asm/traps.h>
 #include <asm/ucontext.h>
 #include <asm/unistd.h>
@@ -747,9 +748,15 @@ struct page *get_signal_page(void)
 
 	addr = page_address(page);
 
-	/* Poison the entire page */
-	memset32(addr, __opcode_to_mem_arm(0xe7fddef1),
-		 PAGE_SIZE / sizeof(u32));
+	/* Poison the entire page. 3.4 has no memset32. */
+	{
+		unsigned int *poison = addr;
+		unsigned int i;
+		unsigned int insn = __opcode_to_mem_arm(0xe7fddef1);
+
+		for (i = 0; i < PAGE_SIZE / sizeof(*poison); i++)
+			poison[i] = insn;
+	}
 
 	/* Give the signal return code some randomness */
 	offset = 0x200 + (get_random_int() & 0x7fc);
