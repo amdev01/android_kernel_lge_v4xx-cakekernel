@@ -722,6 +722,23 @@ static const struct file_operations vfp_bounce_fops = {
 	.llseek		= seq_lseek,
 	.release	= single_release,
 };
+
+/*
+ * /proc/cpu is created by proc_cpu_init(), an fs_initcall. vfp_init() is a
+ * core_initcall, so creating cpu/vfp_bounce there makes __xlate_proc_name
+ * warn and drop the node. VFP itself stays in vfp_init().
+ */
+static int __init vfp_bounce_proc_init(void)
+{
+	struct proc_dir_entry *procfs_entry;
+
+	procfs_entry = proc_create("cpu/vfp_bounce", S_IRUGO, NULL,
+			&vfp_bounce_fops);
+	if (!procfs_entry)
+		pr_err("Failed to create procfs node for VFP bounce reporting\n");
+	return 0;
+}
+late_initcall(vfp_bounce_proc_init);
 #endif
 
 /*
@@ -731,9 +748,7 @@ static int __init vfp_init(void)
 {
 	unsigned int vfpsid;
 	unsigned int cpu_arch = cpu_architecture();
-#ifdef CONFIG_PROC_FS
-	static struct proc_dir_entry *procfs_entry;
-#endif
+
 	if (cpu_arch >= CPU_ARCH_ARMv6)
 		on_each_cpu(vfp_enable, NULL, 1);
 
@@ -802,13 +817,6 @@ static int __init vfp_init(void)
 				elf_hwcap |= HWCAP_VFPv4;
 		}
 	}
-
-#ifdef CONFIG_PROC_FS
-	procfs_entry = proc_create("cpu/vfp_bounce", S_IRUGO, NULL,
-			&vfp_bounce_fops);
-	if (!procfs_entry)
-		pr_err("Failed to create procfs node for VFP bounce reporting\n");
-#endif
 
 	return 0;
 }
