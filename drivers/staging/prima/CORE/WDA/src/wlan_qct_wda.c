@@ -8813,14 +8813,33 @@ VOS_STATUS WDA_ProcessHostOffloadReq(tWDA_CbContext *pWDA,
 {
    VOS_STATUS status = VOS_STATUS_SUCCESS;
    WDI_Status wstatus;
-   WDI_HostOffloadReqParamsType *wdiHostOffloadInfo = 
-      (WDI_HostOffloadReqParamsType *)vos_mem_malloc(
-         sizeof(WDI_HostOffloadReqParamsType)) ;
+   WDI_HostOffloadReqParamsType *wdiHostOffloadInfo;
    tWDA_ReqParams *pWdaParams ;
 
    VOS_TRACE( VOS_MODULE_ID_WDA, VOS_TRACE_LEVEL_INFO,
                                           "------> %s: offloadType=%x" ,__func__, pHostOffloadParams->offloadType);
 
+   /* Firmware 1.5.1.2 rejects ARP reply and IPv6 NS offload. Skip those
+    * two calls so early suspend does not send a request this chip
+    * refuses. Any other reported version still goes to WDI. The caller
+    * does not free bodyptr.
+    */
+   if ((pWDA->wcnssWlanReportedVersion.major == 1) &&
+       (pWDA->wcnssWlanReportedVersion.minor == 5) &&
+       (pWDA->wcnssWlanReportedVersion.version == 1) &&
+       (pWDA->wcnssWlanReportedVersion.revision == 2) &&
+       ((pHostOffloadParams->offloadType == SIR_IPV4_ARP_REPLY_OFFLOAD) ||
+        (pHostOffloadParams->offloadType == SIR_IPV6_NS_OFFLOAD)))
+   {
+      VOS_TRACE(VOS_MODULE_ID_WDA, VOS_TRACE_LEVEL_INFO,
+                "%s: skip host offload type %u on WCNSS 1.5.1.2",
+                __func__, pHostOffloadParams->offloadType);
+      vos_mem_free(pHostOffloadParams);
+      return VOS_STATUS_SUCCESS;
+   }
+
+   wdiHostOffloadInfo = (WDI_HostOffloadReqParamsType *)vos_mem_malloc(
+         sizeof(WDI_HostOffloadReqParamsType));
    if(NULL == wdiHostOffloadInfo) 
    {
       VOS_TRACE( VOS_MODULE_ID_WDA, VOS_TRACE_LEVEL_ERROR,

@@ -1200,6 +1200,31 @@ VOS_STATUS vos_nv_open(void)
         /* NV verion is NV3 */
         ((VosContextType*)(pVosContext))->nvVersion = E_NV_V3;
     }
+#ifdef FEATURE_WLAN_CH144
+    else if (nvReadBufSize == sizeof(nvEFSTable_t))
+    {
+        /* Raw NV3 image: validity bitmap plus sHalNv, including the
+         * channel 144 and bond 142 columns. The CAFEBABE path above is
+         * the encoded form. Any other size stays on the NV2 layout.
+         */
+        vos_mem_copy(pnvEFSTable, pnvEncodedBuf, sizeof(nvEFSTable_t));
+        if (pnvEFSTable->halnv.fields.nvVersion != NV_VERSION_CH144_CONFIG)
+        {
+            pnvEFSTable->nvValidityBitmap = DEFAULT_NV_VALIDITY_BITMAP;
+            vos_mem_copy(&(pnvEFSTable->halnv), &nvDefaults, sizeof(sHalNv));
+            gnvEFSTable = pnvEFSTable;
+            ((VosContextType*)(pVosContext))->nvVersion = E_NV_V3;
+            VOS_TRACE(VOS_MODULE_ID_VOSS, VOS_TRACE_LEVEL_FATAL,
+                      "!!!WARNING: INVALID NV FILE, DRIVER IS USING DEFAULT CAL VALUES %d %d!!!",
+                      nvReadBufSize, (int)sizeof(nvEFSTable_t));
+            return VOS_STATUS_SUCCESS;
+        }
+        gnvEFSTable = pnvEFSTable;
+        ((VosContextType*)(pVosContext))->nvVersion = E_NV_V3;
+        VOS_TRACE(VOS_MODULE_ID_VOSS, VOS_TRACE_LEVEL_INFO,
+                  "NV_3: readBufferSize %zu", nvReadBufSize);
+    }
+#endif /* FEATURE_WLAN_CH144 */
     else
     {
         bufSize = sizeof(nvEFSTableV2_t);
