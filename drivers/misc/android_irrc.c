@@ -52,8 +52,6 @@
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
 #include <linux/ktime.h>
-#include <linux/seq_file.h>
-#include <linux/math64.h>
 #include <linux/preempt.h>
 #include <asm/processor.h> /* cpu_relax() */
 
@@ -109,18 +107,16 @@ static bool g_pwm_root_on = false;
 /*
  * Invert mark/space envelope (carrier on during ConsumerIr "space"). Useful if
  * the LED driver is active-low relative to ROOT_EN. Default off (carrier during
- * mark). Built-in (CONFIG_ANDROID_SW_IRRC=y) may lack
- * /sys/module/android_irrc/parameters/invert — use debugfs instead:
- *   echo 1 > /sys/kernel/debug/sw_irrc/invert
+ * mark).
  */
 static bool invert_carrier;
 module_param_named(invert, invert_carrier, bool, 0644);
 MODULE_PARM_DESC(invert, "Invert IR mark/space envelope (carrier during space)");
 
 /*
- * Hot-path timing capture (no printk). Read after a transmit:
- *   cat /sys/kernel/debug/sw_irrc/timing
- * Write "reset" to clear. NEC expects ~560/1690 us marks and ~560/4500/9000 spaces.
+ * Hot-path timing capture (no printk). NEC expects ~560/1690 us marks and
+ * ~560/4500/9000 spaces. Release builds keep poke for the IR HAL and do not
+ * export timing/invert/nec_test debugfs helpers.
  */
 #define IRRC_TIMING_MAX 256
 static u64 g_edge_ns[IRRC_TIMING_MAX];
@@ -696,53 +692,6 @@ struct miscdevice irrc_misc = {
 #ifdef CONFIG_DEBUG_FS
 static struct dentry *debugfs_wcd9xxx_dent;
 static struct dentry *debugfs_poke;
-static struct dentry *debugfs_timing;
-static struct dentry *debugfs_nec_test;
-static struct dentry *debugfs_invert;
-
-/*
- * NEC frame + optional repeat for HITL:
- *   header(2) + 32*(mark+space) + trail(1) + gap(1) + repeat(3) = 71
- */
-#define NEC_TEST_PATTERN_MAX	71
-#define NEC_TEST_CARRIER_HZ	38000
-#define NEC_TEST_DUTY		50
-
-static int irrc_build_nec_pattern(int *pat, u8 addr, u8 cmd)
-{
-	u32 frame;
-	int n = 0;
-	int i;
-
-	/* LSB-first: addr, ~addr, cmd, ~cmd */
-	frame = (u32)addr
-		| ((u32)((u8)~addr) << 8)
-		| ((u32)cmd << 16)
-		| ((u32)((u8)~cmd) << 24);
-
-	/* Header */
-	pat[n++] = 9000;
-	pat[n++] = 4500;
-
-	for (i = 0; i < 32; i++) {
-		pat[n++] = 560; /* mark */
-		if (frame & (1U << i))
-			pat[n++] = 1690; /* bit1 space */
-		else
-			pat[n++] = 560; /* bit0 space */
-	}
-
-	/* Trailing mark */
-	pat[n++] = 560;
-
-	/* Inter-frame gap then classic NEC repeat */
-	pat[n++] = 40000;
-	pat[n++] = 9000;
-	pat[n++] = 2250;
-	pat[n++] = 560;
-
-	return n;
-}
 
 static int codec_debug_open(struct inode *inode, struct file *file)
 {
@@ -831,337 +780,6 @@ static const struct file_operations codec_debug_ops = {
 	.write = codec_debug_write,
 };
 
-static int irrc_timing_show(struct seq_file *s, void *unused)
-{
-	unsigned long flags;
-	unsigned i, n;
-	u64 *edges;
-	u8 *on;
-	unsigned dropped;
-	u64 mark_min = ~0ULL, mark_max = 0, mark_sum = 0;
-	u64 space_min = ~0ULL, space_max = 0, space_sum = 0;
-	unsigned marks = 0, spaces = 0;
-
-	edges = kmalloc(sizeof(*edges) * IRRC_TIMING_MAX, GFP_KERNEL);
-	on = kmalloc(sizeof(*on) * IRRC_TIMING_MAX, GFP_KERNEL);
-	if (!edges || !on) {
-		kfree(edges);
-		kfree(on);
-		return -ENOMEM;
-	}
-
-	spin_lock_irqsave(&g_timing_lock, flags);
-	n = g_edge_count;
-	dropped = g_edge_dropped;
-	for (i = 0; i < n; i++) {
-		edges[i] = g_edge_ns[i];
-		on[i] = g_edge_on[i];
-	}
-	spin_unlock_irqrestore(&g_timing_lock, flags);
-
-	seq_printf(s, "edges=%u dropped=%u (IRRC_INFO_PRINT=0; durations in us)\n",
-			n, dropped);
-	seq_printf(s, "# idx state delta_us abs_us\n");
-
-	for (i = 0; i < n; i++) {
-		u64 abs_us = div_u64(edges[i], 1000);
-		u64 delta_us = 0;
-
-		if (i > 0)
-			delta_us = div_u64(edges[i] - edges[i - 1], 1000);
-
-		seq_printf(s, "%u %s %llu %llu\n", i,
-				on[i] ? "mark" : "space",
-				(unsigned long long)delta_us,
-				(unsigned long long)abs_us);
-
-		/* Duration of completed pulse is delta into the next opposite edge. */
-		if (i > 0) {
-			if (on[i - 1]) {
-				if (delta_us < mark_min)
-					mark_min = delta_us;
-				if (delta_us > mark_max)
-					mark_max = delta_us;
-				mark_sum += delta_us;
-				marks++;
-			} else {
-				if (delta_us < space_min)
-					space_min = delta_us;
-				if (delta_us > space_max)
-					space_max = delta_us;
-				space_sum += delta_us;
-				spaces++;
-			}
-		}
-	}
-
-	if (marks) {
-		seq_printf(s, "mark_us: n=%u min=%llu avg=%llu max=%llu (NEC ~560/1690)\n",
-				marks,
-				(unsigned long long)mark_min,
-				(unsigned long long)div_u64(mark_sum, marks),
-				(unsigned long long)mark_max);
-	}
-	if (spaces) {
-		seq_printf(s, "space_us: n=%u min=%llu avg=%llu max=%llu (NEC ~560/4500/9000)\n",
-				spaces,
-				(unsigned long long)space_min,
-				(unsigned long long)div_u64(space_sum, spaces),
-				(unsigned long long)space_max);
-	}
-
-	kfree(edges);
-	kfree(on);
-	return 0;
-}
-
-static int irrc_timing_open(struct inode *inode, struct file *file)
-{
-	return single_open(file, irrc_timing_show, inode->i_private);
-}
-
-static ssize_t irrc_timing_write(struct file *file, const char __user *ubuf,
-		size_t cnt, loff_t *ppos)
-{
-	char lbuf[16];
-
-	if (cnt > sizeof(lbuf) - 1)
-		return -EINVAL;
-	if (copy_from_user(lbuf, ubuf, cnt))
-		return -EFAULT;
-	lbuf[cnt] = '\0';
-	if (!strncmp(lbuf, "reset", 5))
-		android_irrc_timing_reset();
-	return cnt;
-}
-
-static const struct file_operations irrc_timing_ops = {
-	.owner = THIS_MODULE,
-	.open = irrc_timing_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release,
-	.write = irrc_timing_write,
-};
-
-static ssize_t irrc_invert_read(struct file *file, char __user *ubuf,
-		size_t count, loff_t *ppos)
-{
-	char buf[3];
-
-	buf[0] = invert_carrier ? '1' : '0';
-	buf[1] = '\n';
-	buf[2] = '\0';
-	return simple_read_from_buffer(ubuf, count, ppos, buf, 2);
-}
-
-static ssize_t irrc_invert_write(struct file *file, const char __user *ubuf,
-		size_t cnt, loff_t *ppos)
-{
-	char lbuf[8];
-	char *p;
-	char *tok;
-
-	if (cnt > sizeof(lbuf) - 1)
-		return -EINVAL;
-	if (copy_from_user(lbuf, ubuf, cnt))
-		return -EFAULT;
-	lbuf[cnt] = '\0';
-	p = lbuf;
-	tok = strsep(&p, " \t\r\n");
-	if (!tok || !*tok)
-		return -EINVAL;
-	if (!strcmp(tok, "0"))
-		invert_carrier = false;
-	else if (!strcmp(tok, "1"))
-		invert_carrier = true;
-	else
-		return -EINVAL;
-	PROBE_MSG("invert_carrier=%d\n", invert_carrier);
-	return cnt;
-}
-
-static const struct file_operations irrc_invert_ops = {
-	.owner = THIS_MODULE,
-	.open = codec_debug_open,
-	.read = irrc_invert_read,
-	.write = irrc_invert_write,
-	.llseek = default_llseek,
-};
-
-static ssize_t irrc_nec_test_read(struct file *file, char __user *ubuf,
-		size_t count, loff_t *ppos)
-{
-	static const char help[] =
-		"Usage:\n"
-		"  echo lg > nec_test           # LG power addr=0x04 cmd=0x08\n"
-		"  echo lg 04 08 > nec_test     # same\n"
-		"  echo lg 20 08 > nec_test     # alternate LG addr\n"
-		"  echo nec AA CC > nec_test    # arbitrary NEC addr/cmd\n"
-		"  echo lgscan > nec_test       # try common LG power codes\n"
-		"Carrier 38000 Hz, duty 50%, NEC frame + repeat\n"
-		"Then: cat /sys/kernel/debug/sw_irrc/timing\n"
-		"If no IR: echo 1 > /sys/kernel/debug/sw_irrc/invert\n"
-		"\n"
-		"GPIO steady (camera HITL):\n"
-		"  echo 1 0 0 > /sys/kernel/debug/sw_irrc/poke\n"
-		"  cat /sys/kernel/debug/gpio | grep -E 'gpio-33|gpio33'\n"
-		"  Expect out hi (not in hi); phone camera should see IR glow\n"
-		"  echo 0 0 0 > poke to stop\n";
-
-	return simple_read_from_buffer(ubuf, count, ppos, help, sizeof(help) - 1);
-}
-
-/* Common LG TV power NEC addr/cmd pairs for HITL lgscan. */
-static const u8 irrc_lgscan_codes[][2] = {
-	{ 0x04, 0x08 },
-	{ 0x20, 0x08 },
-	{ 0x00, 0x08 },
-	{ 0x10, 0x08 },
-	{ 0x08, 0x08 },
-	{ 0x40, 0x08 },
-	{ 0x14, 0x08 }, /* app default addr */
-	{ 0x20, 0x10 },
-};
-
-static int irrc_nec_test_xmit_one(struct timed_irrc_data *irrc, u8 addr, u8 cmd)
-{
-	int pattern[NEC_TEST_PATTERN_MAX];
-	int count;
-	struct irrc_transmit_params xmit;
-	int rc;
-	unsigned long flags;
-	unsigned edges, dropped;
-
-	PROBE_MSG("nec_test addr=0x%02x cmd=0x%02x invert=%d (transmitting)\n",
-			addr, cmd, invert_carrier);
-
-	count = irrc_build_nec_pattern(pattern, addr, cmd);
-	memset(&xmit, 0, sizeof(xmit));
-	xmit.frequency = NEC_TEST_CARRIER_HZ;
-	xmit.duty = NEC_TEST_DUTY;
-	xmit.count = count;
-	xmit.pattern = NULL;
-
-	rc = android_irrc_transmit(irrc, &xmit, pattern);
-	if (rc) {
-		PROBE_MSG("nec_test FAILED rc=%d\n", rc);
-		return rc;
-	}
-
-	spin_lock_irqsave(&g_timing_lock, flags);
-	edges = g_edge_count;
-	dropped = g_edge_dropped;
-	spin_unlock_irqrestore(&g_timing_lock, flags);
-	PROBE_MSG("nec_test ok count=%d edges=%u dropped=%u\n",
-			count, edges, dropped);
-	return 0;
-}
-
-static ssize_t irrc_nec_test_write(struct file *file, const char __user *ubuf,
-		size_t cnt, loff_t *ppos)
-{
-	char lbuf[48];
-	char *p;
-	char *tok;
-	unsigned long val;
-	u8 addr = 0x04;
-	u8 cmd = 0x08;
-	struct timed_irrc_data *irrc;
-	int rc;
-	int i;
-
-	if (!irrc_dev_ptr)
-		return -ENODEV;
-
-	if (cnt > sizeof(lbuf) - 1)
-		return -EINVAL;
-	if (copy_from_user(lbuf, ubuf, cnt))
-		return -EFAULT;
-	lbuf[cnt] = '\0';
-	p = lbuf;
-
-	tok = strsep(&p, " \t\r\n");
-	if (!tok || !*tok)
-		return -EINVAL;
-
-	irrc = platform_get_drvdata(irrc_dev_ptr);
-
-	if (!strcmp(tok, "lgscan")) {
-#ifdef CONFIG_LGE_SW_IRRC_MUTE_SPEAKER
-		mute_spk_for_swirrc(1);
-#endif
-		for (i = 0; i < ARRAY_SIZE(irrc_lgscan_codes); i++) {
-			addr = irrc_lgscan_codes[i][0];
-			cmd = irrc_lgscan_codes[i][1];
-			rc = irrc_nec_test_xmit_one(irrc, addr, cmd);
-			if (rc) {
-#ifdef CONFIG_LGE_SW_IRRC_MUTE_SPEAKER
-				mute_spk_for_swirrc(0);
-#endif
-				return rc;
-			}
-			if (i + 1 < ARRAY_SIZE(irrc_lgscan_codes))
-				msleep(150);
-		}
-#ifdef CONFIG_LGE_SW_IRRC_MUTE_SPEAKER
-		mute_spk_for_swirrc(0);
-#endif
-		PROBE_MSG("nec_test lgscan done (%d codes)\n",
-				(int)ARRAY_SIZE(irrc_lgscan_codes));
-		return cnt;
-	}
-
-	if (!strcmp(tok, "lg")) {
-		/* Default classic LG TV power; optional "lg AA CC". */
-		tok = strsep(&p, " \t\r\n");
-		if (tok && *tok) {
-			if (strict_strtoul(tok, 16, &val) || val > 0xff)
-				return -EINVAL;
-			addr = (u8)val;
-			tok = strsep(&p, " \t\r\n");
-			if (!tok || !*tok)
-				return -EINVAL;
-			if (strict_strtoul(tok, 16, &val) || val > 0xff)
-				return -EINVAL;
-			cmd = (u8)val;
-		}
-	} else if (!strcmp(tok, "nec")) {
-		tok = strsep(&p, " \t\r\n");
-		if (!tok || !*tok)
-			return -EINVAL;
-		if (strict_strtoul(tok, 16, &val) || val > 0xff)
-			return -EINVAL;
-		addr = (u8)val;
-		tok = strsep(&p, " \t\r\n");
-		if (!tok || !*tok)
-			return -EINVAL;
-		if (strict_strtoul(tok, 16, &val) || val > 0xff)
-			return -EINVAL;
-		cmd = (u8)val;
-	} else {
-		return -EINVAL;
-	}
-
-#ifdef CONFIG_LGE_SW_IRRC_MUTE_SPEAKER
-	mute_spk_for_swirrc(1);
-#endif
-	rc = irrc_nec_test_xmit_one(irrc, addr, cmd);
-#ifdef CONFIG_LGE_SW_IRRC_MUTE_SPEAKER
-	mute_spk_for_swirrc(0);
-#endif
-	if (rc)
-		return rc;
-	return cnt;
-}
-
-static const struct file_operations irrc_nec_test_ops = {
-	.owner = THIS_MODULE,
-	.open = codec_debug_open,
-	.read = irrc_nec_test_read,
-	.write = irrc_nec_test_write,
-	.llseek = default_llseek,
-};
 #endif
 
 #ifdef CONFIG_OF
@@ -1293,17 +911,6 @@ static int android_irrc_probe(struct platform_device *pdev)
 				S_IFREG | S_IWUSR | S_IWGRP,
 				debugfs_wcd9xxx_dent, (void *) "poke",
 				&codec_debug_ops);
-		debugfs_timing = debugfs_create_file("timing",
-				S_IFREG | S_IRUGO | S_IWUSR,
-				debugfs_wcd9xxx_dent, NULL, &irrc_timing_ops);
-		debugfs_nec_test = debugfs_create_file("nec_test",
-				S_IFREG | S_IRUGO | S_IWUSR | S_IWGRP,
-				debugfs_wcd9xxx_dent, (void *) "nec_test",
-				&irrc_nec_test_ops);
-		debugfs_invert = debugfs_create_file("invert",
-				S_IFREG | S_IRUGO | S_IWUSR | S_IWGRP,
-				debugfs_wcd9xxx_dent, (void *) "invert",
-				&irrc_invert_ops);
 	}
 #endif
 	return 0;
@@ -1333,9 +940,6 @@ static int android_irrc_remove(struct platform_device *pdev)
 	kfree(irrc);
 
 #ifdef CONFIG_DEBUG_FS
-	debugfs_remove(debugfs_invert);
-	debugfs_remove(debugfs_nec_test);
-	debugfs_remove(debugfs_timing);
 	debugfs_remove(debugfs_poke);
 	debugfs_remove(debugfs_wcd9xxx_dent);
 #endif
