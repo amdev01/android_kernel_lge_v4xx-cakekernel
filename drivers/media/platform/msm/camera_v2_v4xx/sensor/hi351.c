@@ -455,6 +455,35 @@ static struct msm_camera_i2c_conf_array hi351_snap_conf[] = {
 	ARRAY_SIZE(hi351_snap_settings[HI351_50HZ]), 0, MSM_CAMERA_I2C_BYTE_DATA},
 };
 
+/*
+ * Snap tables switch hi351 to 2048x1536 and turn AE/AWB off so a capture
+ * can hold preview exposure. ZSL photo preview also selects this full-res
+ * mode, then never applies the QTR preview tables that turn AE back on.
+ * Restore only the preview AE/AWB tail so the streamed size stays full.
+ */
+static struct msm_camera_i2c_reg_conf hi351_restore_ae_awb_settings[][8] = {
+	{
+		{0x03, 0xc3, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x10, 0x84, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xc4, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x10, 0xe1, MSM_CAMERA_I2C_BYTE_DATA}, /* AE on, 60 Hz */
+		{0x03, 0xFE, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xFE, 0x14, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xc5, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x10, 0xb0, MSM_CAMERA_I2C_BYTE_DATA},
+	},
+	{
+		{0x03, 0xc3, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x10, 0x84, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xc4, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x10, 0xe9, MSM_CAMERA_I2C_BYTE_DATA}, /* AE on, 50 Hz */
+		{0x03, 0xFE, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xFE, 0x14, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xc5, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x10, 0xb0, MSM_CAMERA_I2C_BYTE_DATA},
+	},
+};
+
 //                                                                                                                             
 // conf0 is with recommend setting right after.
 static struct msm_camera_i2c_conf_array hi351_attached_fps_conf_in_case_of_init[] = {
@@ -789,6 +818,20 @@ static void hi351_i2c_write_table(struct msm_sensor_ctrl_t *s_ctrl,
 		}
 		table++;
 	}
+}
+
+static void hi351_restore_ae_awb(struct msm_sensor_ctrl_t *s_ctrl)
+{
+	int hz = hi351_antibanding;
+
+	if (hz != HI351_60HZ && hz != HI351_50HZ)
+		hz = HI351_50HZ;
+
+	hi351_sensor_write_init_settings(s_ctrl->sensor_i2c_client,
+		&hi351_restore_ae_awb_settings[hz][0],
+		ARRAY_SIZE(hi351_restore_ae_awb_settings[hz]));
+	pr_err("%s, restore AE/AWB after snap, antibanding=%d\n",
+		__func__, hz);
 }
 
 
@@ -1656,6 +1699,7 @@ int32_t hi351_sensor_config(struct msm_sensor_ctrl_t *s_ctrl,
 								(struct msm_camera_i2c_reg_conf *) hi351_snap_conf[hi351_antibanding].conf, hi351_snap_conf[hi351_antibanding].size);
 			#endif
 			pr_err("%s, snapsettings!!\n", __func__);
+			hi351_restore_ae_awb(s_ctrl);
 		}
 		else if (val == 1){
 //                                                                                                                             
@@ -1791,6 +1835,8 @@ int32_t hi351_sensor_config(struct msm_sensor_ctrl_t *s_ctrl,
 				hi351_i2c_write_table(s_ctrl, &hi351_start_settings[0], ARRAY_SIZE(hi351_start_settings));
 			}
 		}
+		if (hi351_cur_res == HI351_SENSOR_RES_FULL)
+			hi351_restore_ae_awb(s_ctrl);
 //                                                                                                                             
 		pr_err("%s, CFG_SET_START_STREAM End!!\n", __func__);
 
