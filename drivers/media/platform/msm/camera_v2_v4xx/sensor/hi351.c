@@ -459,29 +459,263 @@ static struct msm_camera_i2c_conf_array hi351_snap_conf[] = {
  * Snap tables switch hi351 to 2048x1536 and turn AE/AWB off so a capture
  * can hold preview exposure. ZSL photo preview also selects this full-res
  * mode, then never applies the QTR preview tables that turn AE back on.
- * Restore only the preview AE/AWB tail so the streamed size stays full.
+ * Restore the HD full-readout AE set, including metering, current exposure,
+ * and the post-AE delays, without changing MIPI size or HD clocks.
  */
-static struct msm_camera_i2c_reg_conf hi351_restore_ae_awb_settings[][8] = {
-	{
-		{0x03, 0xc3, MSM_CAMERA_I2C_BYTE_DATA},
-		{0x10, 0x84, MSM_CAMERA_I2C_BYTE_DATA},
+static struct msm_camera_i2c_reg_conf hi351_restore_ae_awb_settings_60hz[] = {
+		{0x03, 0xc0, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x16, 0x80, MSM_CAMERA_I2C_BYTE_DATA}, /* MCU holding off */
+		{0x03, 0x30, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x11, 0x04, MSM_CAMERA_I2C_BYTE_DATA}, /* MCU hold off */
+		{0x36, 0x28, MSM_CAMERA_I2C_BYTE_DATA}, /* Preview set, not Capture freeze */
+		{0x03, 0x1f, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x20, 0xfe, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x21, 0x0c, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x22, 0x5c, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x23, 0x4a, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x3c, 0x5c, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0x20, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x24, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x25, 0x1b, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x26, 0x30, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x27, 0xf0, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x28, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x29, 0x08, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x2a, 0x98, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x30, 0x06, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x31, 0x8b, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x32, 0xc8, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x33, 0x05, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x34, 0x70, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x35, 0x30, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x36, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x37, 0x08, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x38, 0x98, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x3f, 0x3a, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x40, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x41, 0x06, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x42, 0x8b, MSM_CAMERA_I2C_BYTE_DATA},
 		{0x03, 0xc4, MSM_CAMERA_I2C_BYTE_DATA},
-		{0x10, 0xe1, MSM_CAMERA_I2C_BYTE_DATA}, /* AE on, 60 Hz */
-		{0x03, 0xFE, MSM_CAMERA_I2C_BYTE_DATA},
-		{0xFE, 0x14, MSM_CAMERA_I2C_BYTE_DATA},
-		{0x03, 0xc5, MSM_CAMERA_I2C_BYTE_DATA},
-		{0x10, 0xb0, MSM_CAMERA_I2C_BYTE_DATA},
-	},
-	{
+		{0x19, 0x28, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x1e, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x1f, 0x13, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x20, 0xa3, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x21, 0x58, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x1a, 0x28, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x22, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x23, 0x20, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x24, 0xba, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x25, 0xe8, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x1b, 0x28, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x26, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x27, 0x34, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x28, 0x5e, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x29, 0x40, MSM_CAMERA_I2C_BYTE_DATA},
 		{0x03, 0xc3, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x38, 0xff, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x39, 0xff, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x70, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x71, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x72, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x73, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x74, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x75, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x76, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x77, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x78, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x79, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7a, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7b, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7c, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7d, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7e, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7f, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x80, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x81, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x82, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x83, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x84, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x85, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x86, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x87, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x88, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x89, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8a, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8b, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8c, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8d, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8e, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8f, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x90, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x91, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x92, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x93, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x94, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x95, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x96, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x97, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x98, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x99, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9a, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9b, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9c, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9d, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9e, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9f, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa0, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa1, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa2, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa3, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa4, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa5, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
 		{0x10, 0x84, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xcf, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x13, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x14, 0xb0, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x15, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x16, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
 		{0x03, 0xc4, MSM_CAMERA_I2C_BYTE_DATA},
-		{0x10, 0xe9, MSM_CAMERA_I2C_BYTE_DATA}, /* AE on, 50 Hz */
-		{0x03, 0xFE, MSM_CAMERA_I2C_BYTE_DATA},
-		{0xFE, 0x14, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x10, 0xe1, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0x20, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x20, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x21, 0x1b, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x22, 0x30, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x23, 0xf0, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xfe, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xfe, 0x2c, MSM_CAMERA_I2C_BYTE_DATA},
 		{0x03, 0xc5, MSM_CAMERA_I2C_BYTE_DATA},
-		{0x10, 0xb0, MSM_CAMERA_I2C_BYTE_DATA},
-	},
+		{0x10, 0xb1, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xfe, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xfe, 0x1e, MSM_CAMERA_I2C_BYTE_DATA},
+};
+
+static struct msm_camera_i2c_reg_conf hi351_restore_ae_awb_settings_50hz[] = {
+		{0x03, 0xc0, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x16, 0x80, MSM_CAMERA_I2C_BYTE_DATA}, /* MCU holding off */
+		{0x03, 0x30, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x11, 0x04, MSM_CAMERA_I2C_BYTE_DATA}, /* MCU hold off */
+		{0x36, 0x28, MSM_CAMERA_I2C_BYTE_DATA}, /* Preview set, not Capture freeze */
+		{0x03, 0x1f, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x20, 0xfe, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x21, 0x0c, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x22, 0x5c, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x23, 0x4a, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x3c, 0x5c, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0x20, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x24, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x25, 0x1a, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x26, 0x2f, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x27, 0x20, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x28, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x29, 0x08, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x2a, 0x98, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x30, 0x06, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x31, 0x8b, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x32, 0xc8, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x33, 0x05, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x34, 0x70, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x35, 0x30, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x36, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x37, 0x08, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x38, 0x98, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x3f, 0x3a, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x40, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x41, 0x06, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x42, 0x8b, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xc4, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x19, 0x28, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x1e, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x1f, 0x13, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x20, 0xa3, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x21, 0x58, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x1a, 0x28, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x22, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x23, 0x20, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x24, 0xba, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x25, 0xe8, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x1b, 0x28, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x26, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x27, 0x34, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x28, 0x5e, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x29, 0x40, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xc3, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x38, 0xff, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x39, 0xff, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x70, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x71, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x72, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x73, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x74, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x75, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x76, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x77, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x78, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x79, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7a, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7b, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7c, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7d, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7e, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x7f, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x80, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x81, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x82, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x83, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x84, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x85, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x86, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x87, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x88, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x89, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8a, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8b, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8c, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8d, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8e, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x8f, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x90, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x91, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x92, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x93, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x94, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x95, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x96, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x97, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x98, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x99, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9a, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9b, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9c, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9d, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9e, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x9f, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa0, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa1, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa2, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa3, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa4, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xa5, 0x11, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x10, 0x84, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xcf, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x13, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x14, 0xb0, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x15, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x16, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x11, 0x90, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xc4, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x10, 0xe9, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0x20, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x20, 0x00, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x21, 0x1a, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x22, 0x2f, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x23, 0x20, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xfe, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xfe, 0x2c, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xc5, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x10, 0xb1, MSM_CAMERA_I2C_BYTE_DATA},
+		{0x03, 0xfe, MSM_CAMERA_I2C_BYTE_DATA},
+		{0xfe, 0x1e, MSM_CAMERA_I2C_BYTE_DATA},
 };
 
 //                                                                                                                             
@@ -820,18 +1054,48 @@ static void hi351_i2c_write_table(struct msm_sensor_ctrl_t *s_ctrl,
 	}
 }
 
+static int hi351_read_paged_reg(struct msm_sensor_ctrl_t *s_ctrl,
+		uint16_t page, uint16_t reg, uint16_t *val)
+{
+	int rc;
+
+	rc = s_ctrl->sensor_i2c_client->i2c_func_tbl->i2c_write(
+		s_ctrl->sensor_i2c_client, 0x03, page, MSM_CAMERA_I2C_BYTE_DATA);
+	if (rc < 0)
+		return rc;
+	return s_ctrl->sensor_i2c_client->i2c_func_tbl->i2c_read(
+		s_ctrl->sensor_i2c_client, reg, val, MSM_CAMERA_I2C_BYTE_DATA);
+}
+
 static void hi351_restore_ae_awb(struct msm_sensor_ctrl_t *s_ctrl)
 {
 	int hz = hi351_antibanding;
+	uint16_t ae = 0, awb = 0, gain = 0, exp_h = 0, exp_m = 0, exp_l = 0;
+	uint16_t mcu = 0, cap = 0;
 
 	if (hz != HI351_60HZ && hz != HI351_50HZ)
 		hz = HI351_50HZ;
 
-	hi351_sensor_write_init_settings(s_ctrl->sensor_i2c_client,
-		&hi351_restore_ae_awb_settings[hz][0],
-		ARRAY_SIZE(hi351_restore_ae_awb_settings[hz]));
-	pr_err("%s, restore AE/AWB after snap, antibanding=%d\n",
-		__func__, hz);
+	if (hz == HI351_60HZ) {
+		hi351_sensor_write_init_settings(s_ctrl->sensor_i2c_client,
+			&hi351_restore_ae_awb_settings_60hz[0],
+			ARRAY_SIZE(hi351_restore_ae_awb_settings_60hz));
+	} else {
+		hi351_sensor_write_init_settings(s_ctrl->sensor_i2c_client,
+			&hi351_restore_ae_awb_settings_50hz[0],
+			ARRAY_SIZE(hi351_restore_ae_awb_settings_50hz));
+	}
+
+	hi351_read_paged_reg(s_ctrl, 0xc4, 0x10, &ae);
+	hi351_read_paged_reg(s_ctrl, 0xc5, 0x10, &awb);
+	hi351_read_paged_reg(s_ctrl, 0x20, 0x20, &gain);
+	hi351_read_paged_reg(s_ctrl, 0x20, 0x21, &exp_h);
+	hi351_read_paged_reg(s_ctrl, 0x20, 0x22, &exp_m);
+	hi351_read_paged_reg(s_ctrl, 0x20, 0x23, &exp_l);
+	hi351_read_paged_reg(s_ctrl, 0xc0, 0x16, &mcu);
+	hi351_read_paged_reg(s_ctrl, 0x30, 0x36, &cap);
+	pr_err("%s, restore HD AE tail after snap, antibanding=%d ae=0x%x awb=0x%x gain=0x%x exp=%02x%02x%02x mcu=0x%x mode=0x%x\n",
+		__func__, hz, ae, awb, gain, exp_h, exp_m, exp_l, mcu, cap);
 }
 
 
