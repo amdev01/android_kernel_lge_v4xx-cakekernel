@@ -69,12 +69,13 @@ static void __iomem *msm_tmr0_base;
 #ifdef CONFIG_MSM_DLOAD_MODE
 static int in_panic;
 static void *dload_mode_addr;
-static bool dload_mode_enabled;
 static void *emergency_dload_mode_addr;
 
-/* Download mode master kill-switch */
+/* Download mode master kill-switch.
+ * Default off: download_mode=1 plus SSR SYSTEM turns a WCNSS or modem
+ * crash into QHSUSB/EDL. Explicit "edl" reboot still enters download. */
 static int dload_set(const char *val, struct kernel_param *kp);
-static int download_mode = 1;
+static int download_mode;
 module_param_call(download_mode, dload_set, param_get_int,
 			&download_mode, 0644);
 static int panic_prep_restart(struct notifier_block *this,
@@ -95,13 +96,7 @@ static void set_dload_mode(int on)
 		__raw_writel(on ? 0xCE14091A : 0,
 		       dload_mode_addr + sizeof(unsigned int));
 		mb();
-		dload_mode_enabled = on;
 	}
-}
-
-static bool get_dload_mode(void)
-{
-	return dload_mode_enabled;
 }
 
 static void enable_emergency_dload_mode(void)
@@ -149,11 +144,6 @@ static int dload_set(const char *val, struct kernel_param *kp)
 static void enable_emergency_dload_mode(void)
 {
 	printk(KERN_ERR "dload mode is not enabled on target\n");
-}
-
-static bool get_dload_mode(void)
-{
-	return false;
 }
 #endif
 
@@ -269,11 +259,9 @@ static void msm_restart_prepare(const char *cmd)
 
 	pm8xxx_reset_pwr_off(1);
 
-	/* Hard reset the PMIC unless memory contents must be maintained. */
-	if (get_dload_mode() || (cmd != NULL && cmd[0] != '\0'))
-		qpnp_pon_system_pwr_off(PON_POWER_OFF_WARM_RESET);
-	else
-		qpnp_pon_system_pwr_off(PON_POWER_OFF_HARD_RESET);
+	/* Warm reset keeps DRAM so ram_console can publish /proc/last_kmsg.
+	 * A cold PMIC hard reset wipes that window. */
+	qpnp_pon_system_pwr_off(PON_POWER_OFF_WARM_RESET);
 
 	if (cmd != NULL) {
 		if (!strncmp(cmd, "bootloader", 10) ||
@@ -354,6 +342,27 @@ static int __init msm_pmic_restart_init(void)
 }
 
 late_initcall(msm_pmic_restart_init);
+
+/*
+ * A watchdog bite, a TrustZone reset or an RPM reset drops PS_HOLD without
+ * passing through msm_restart_prepare(), so the PMIC then uses whatever reset
+ * type is already programmed. The bootloader leaves that at hard reset, which
+ * clears DRAM and with it the ram_console log. Program warm reset as soon as
+ * the PON driver is up. Power off still selects PON_POWER_OFF_SHUTDOWN in
+ * __msm_power_off().
+ */
+static int __init msm_arm_warm_reset(void)
+{
+	int rc = qpnp_pon_system_pwr_off(PON_POWER_OFF_WARM_RESET);
+
+	if (rc)
+		pr_err("restart: could not arm PMIC warm reset, rc = %d\n", rc);
+	else
+		pr_info("restart: PMIC warm reset armed\n");
+
+	return 0;
+}
+late_initcall(msm_arm_warm_reset);
 
 static int __init msm_restart_init(void)
 {
