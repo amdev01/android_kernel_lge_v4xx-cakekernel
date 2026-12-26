@@ -480,6 +480,27 @@ int wlan_hdd_validate_context(hdd_context_t *pHddCtx)
     }
     return 0;
 }
+
+/* Drop rtnl across waits for the SME lock or firmware, so a concurrent
+ * netdev or cfg80211 path cannot deadlock with the ioctl thread.
+ *
+ * Call this only from an entry point that the network core always invokes
+ * with rtnl held (ndo_do_ioctl, SIOCSIWPRIV). rtnl_is_locked() cannot tell
+ * who owns the lock, so a helper further down must never use it to decide
+ * to unlock. The reference keeps the netdev alive while rtnl is dropped.
+ */
+void hdd_rtnl_drop(struct net_device *dev)
+{
+    ASSERT_RTNL();
+    dev_hold(dev);
+    rtnl_unlock();
+}
+
+void hdd_rtnl_retake(struct net_device *dev)
+{
+    rtnl_lock();
+    dev_put(dev);
+}
 #ifdef CONFIG_ENABLE_LINUX_REG
 void hdd_checkandupdate_phymode( hdd_context_t *pHddCtx)
 {
@@ -1636,6 +1657,7 @@ int hdd_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
    hdd_priv_data_t priv_data;
    tANI_U8 *command = NULL;
    int ret = 0;
+   int rtnl_dropped = 0;
 
    if (NULL == pAdapter)
    {
@@ -1656,6 +1678,29 @@ int hdd_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
        VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_INFO,
                                   "%s:LOGP in Progress. Ignore!!!", __func__);
        ret = -EBUSY;
+       goto exit;
+   }
+
+   /* Reject private ioctls while load/unload or SSR is in progress.
+    * Otherwise SETSUSPENDMODE/TERMINATE can block under rtnl and wedge
+    * wpa_supplicant, netd, and Wi-Fi bring-up.
+    */
+   ret = wlan_hdd_validate_context(WLAN_HDD_GET_CTX(pAdapter));
+   if (ret)
+   {
+       VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_INFO,
+                 "%s: HDD context not ready. Ignore!!!", __func__);
+       goto exit;
+   }
+
+   hdd_rtnl_drop(dev);
+   rtnl_dropped = 1;
+   ret = wlan_hdd_validate_context(WLAN_HDD_GET_CTX(pAdapter));
+   if (ret)
+   {
+       VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_INFO,
+                 "%s: HDD context not ready after dropping rtnl. Ignore!!!",
+                 __func__);
        goto exit;
    }
 
@@ -2780,7 +2825,8 @@ int hdd_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
            {
                hddLog(VOS_TRACE_LEVEL_ERROR,
                       "%s: Invalid Channel [%d]", __func__, channel);
-               return -EINVAL;
+               ret = -EINVAL;
+               goto exit;
            }
 
            /* Proceed with reassoc */
@@ -3719,6 +3765,8 @@ exit:
    {
        kfree(command);
    }
+   if (rtnl_dropped)
+      hdd_rtnl_retake(dev);
    return ret;
 }
 
@@ -4580,6 +4628,13 @@ int hdd_open (struct net_device *dev)
       VOS_TRACE( VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_FATAL,
          "%s: HDD context is Null", __func__);
       return -ENODEV;
+   }
+
+   if (0 != wlan_hdd_validate_context(pHddCtx))
+   {
+      VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_INFO,
+                "%s: HDD context not ready. Ignore!!!", __func__);
+      return -EBUSY;
    }
 
    status = hdd_get_front_adapter ( pHddCtx, &pAdapterNode );
@@ -8672,6 +8727,12 @@ static void hdd_driver_exit(void)
    }
    else
    {
+      /* Mark unload before waiting for SSR so new ioctls fail fast
+       * instead of blocking under rtnl while rmmod is stuck.
+       */
+      pHddCtx->isLoadUnloadInProgress = TRUE;
+      vos_set_load_unload_in_progress(VOS_MODULE_ID_VOSS, TRUE);
+
       while(isWDresetInProgress()) {
          VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_FATAL,
               "%s:SSR in Progress; block rmmod for 1 second!!!", __func__);
@@ -8683,10 +8744,6 @@ static void hdd_driver_exit(void)
             VOS_BUG(0);
          }
       }
-
-
-      pHddCtx->isLoadUnloadInProgress = TRUE;
-      vos_set_load_unload_in_progress(VOS_MODULE_ID_VOSS, TRUE);
 
       //Do all the cleanup before deregistering the driver
       hdd_wlan_exit(pHddCtx);

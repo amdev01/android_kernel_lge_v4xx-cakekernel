@@ -103,6 +103,7 @@
 #endif
 
 #include <linux/wireless.h>
+#include <linux/rtnetlink.h>
 #include <net/cfg80211.h>
 #include "wlan_qct_pal_trace.h"
 #include "wlan_qct_tl.h"
@@ -2704,6 +2705,12 @@ VOS_STATUS  wlan_hdd_enter_bmps(hdd_adapter_t *pAdapter, int mode)
 
    hddLog(VOS_TRACE_LEVEL_INFO_HIGH, "power mode=%d", mode);
    pHddCtx = WLAN_HDD_GET_CTX(pAdapter);
+   if (0 != wlan_hdd_validate_context(pHddCtx))
+   {
+       hddLog(VOS_TRACE_LEVEL_ERROR, "%s: HDD context not ready", __func__);
+       return VOS_STATUS_E_BUSY;
+   }
+
    init_completion(&context.completion);
 
    context.pAdapter = pAdapter;
@@ -2876,6 +2883,7 @@ static int iw_set_priv(struct net_device *dev,
     int cmd_len = wrqu->data.length;
     int ret = 0;
     int status = 0;
+    int rtnl_dropped = 0;
     hdd_context_t *pHddCtx = WLAN_HDD_GET_CTX(pAdapter);
 
     ENTER();
@@ -2888,7 +2896,7 @@ static int iw_set_priv(struct net_device *dev,
     hddLog(VOS_TRACE_LEVEL_INFO_MED,
            "%s: ***Received %s cmd from Wi-Fi GUI***", __func__, cmd);
 
-    if (pHddCtx->isLogpInProgress) {
+    if ((NULL == pHddCtx) || pHddCtx->isLogpInProgress) {
        if (ioctl_debug)
        {
           pr_info("%s: RESTART in progress\n", __func__);
@@ -2898,6 +2906,26 @@ static int iw_set_priv(struct net_device *dev,
                  "%s:LOGP in Progress. Ignore!!!",__func__);
        return status;
     }
+
+    status = wlan_hdd_validate_context(pHddCtx);
+    if (0 != status)
+    {
+       VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_INFO,
+                 "%s: HDD context not ready. Ignore!!!", __func__);
+       return status;
+    }
+
+    hdd_rtnl_drop(dev);
+    rtnl_dropped = 1;
+    status = wlan_hdd_validate_context(pHddCtx);
+    if (0 != status)
+    {
+       VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_INFO,
+                 "%s: HDD context not ready after dropping rtnl. Ignore!!!",
+                 __func__);
+       goto done;
+    }
+    status = 0;
 
     if(strncmp(cmd, "CSCAN",5) == 0 )
     {
@@ -2991,7 +3019,8 @@ static int iw_set_priv(struct net_device *dev,
         {
             VOS_TRACE( VOS_MODULE_ID_VOSS, VOS_TRACE_LEVEL_ERROR,
                        "%s: SME Change Country code fail",__func__);
-            return VOS_STATUS_E_FAILURE;
+            status = VOS_STATUS_E_FAILURE;
+            goto done;
         }
     }
     else if( strncasecmp(cmd, "rssi", 4) == 0 )
@@ -3009,14 +3038,16 @@ static int iw_set_priv(struct net_device *dev,
         }else{
               VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_ERROR,
                         "CMD LENGTH %d is not correct",cmd_len);
-              return VOS_STATUS_E_FAILURE;
+              status = VOS_STATUS_E_FAILURE;
+              goto done;
         }
 
         if (1 != sscanf(ptr,"%d",&mode))
         {
             VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_ERROR,
                       "powermode input %s is not correct",ptr);
-            return VOS_STATUS_E_FAILURE;
+            status = VOS_STATUS_E_FAILURE;
+            goto done;
         }
 
         wlan_hdd_enter_bmps(pAdapter, mode);
@@ -3084,19 +3115,19 @@ static int iw_set_priv(struct net_device *dev,
 
         hddLog( VOS_TRACE_LEVEL_INFO, "pno");
         status = iw_set_pno(dev, info, wrqu, extra, 3);
-        return status;
+        goto done;
     }
     else if( strncasecmp(cmd, "rssifilter",10) == 0 ) {
 
         hddLog( VOS_TRACE_LEVEL_INFO, "rssifilter");
         status = iw_set_rssi_filter(dev, info, wrqu, extra, 10);
-        return status;
+        goto done;
     }
 #endif /*FEATURE_WLAN_SCAN_PNO*/
     else if( strncasecmp(cmd, "powerparams",11) == 0 ) {
       hddLog( VOS_TRACE_LEVEL_INFO, "powerparams");
       status = iw_set_power_params(dev, info, wrqu, extra, 11);
-      return status;
+      goto done;
     }
     else if( 0 == strncasecmp(cmd, "CONFIG-TX-TRACKING", 18) ) {
         tSirTxPerTrackingParam tTxPerTrackingParam;
@@ -3108,7 +3139,8 @@ static int iw_set_priv(struct net_device *dev,
         }else{
                VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_ERROR,
                          "CMD LENGTH %d is not correct",cmd_len);
-               return VOS_STATUS_E_FAILURE;
+               status = VOS_STATUS_E_FAILURE;
+               goto done;
         }
 
         if (4 != sscanf(ptr,"%hhu %hhu %hhu %u",
@@ -3119,7 +3151,8 @@ static int iw_set_priv(struct net_device *dev,
         {
             VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_ERROR,
                       "CONFIG-TX-TRACKING %s input is not correct",ptr);
-                      return VOS_STATUS_E_FAILURE;
+                      status = VOS_STATUS_E_FAILURE;
+                      goto done;
         }
 
         // parameters checking
@@ -3127,7 +3160,8 @@ static int iw_set_priv(struct net_device *dev,
         if (0 == tTxPerTrackingParam.ucTxPerTrackingPeriod)
         {
             VOS_TRACE(VOS_MODULE_ID_HDD, VOS_TRACE_LEVEL_WARN, "Period input is not correct");
-            return VOS_STATUS_E_FAILURE;
+            status = VOS_STATUS_E_FAILURE;
+            goto done;
         }
 
         // use default value 5 is the input is not reasonable. in unit of 10%
@@ -3168,7 +3202,8 @@ done:
        {
           hddLog(VOS_TRACE_LEVEL_ERROR,
                  "%s: failed to copy data to user buffer", __func__);
-          return -EFAULT;
+          status = -EFAULT;
+          goto relock;
        }
        wrqu->data.length = ret;
     }
@@ -3178,6 +3213,9 @@ done:
        pr_info("%s: rsp [%s] len [%d] status %d\n",
                __func__, cmd, wrqu->data.length, status);
     }
+relock:
+    if (rtnl_dropped)
+        hdd_rtnl_retake(dev);
     return status;
 }
 

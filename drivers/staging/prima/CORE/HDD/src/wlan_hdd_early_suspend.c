@@ -1163,9 +1163,9 @@ void hdd_suspend_wlan(void)
       return;
    }
 
-   if (pHddCtx->isLogpInProgress) {
+   if (0 != wlan_hdd_validate_context(pHddCtx)) {
       hddLog(VOS_TRACE_LEVEL_ERROR,
-             "%s: Ignore suspend wlan, LOGP in progress!", __func__);
+             "%s: Ignore suspend wlan, HDD context not ready!", __func__);
       return;
    }
 
@@ -1183,20 +1183,14 @@ void hdd_suspend_wlan(void)
            pAdapterNode = pNext;
            continue;
        }
-       /* Avoid multiple enter/exit BMPS in this while loop using
-        * hdd_enter_bmps flag
+       /* SETSUSPENDMODE runs from ioctl. Do not exit and re-enter BMPS
+        * here: that waits for firmware while the STA disable path is
+        * already in progress, and a missed PMC completion wedges the
+        * netdev ioctl. Dynamic DTIM is applied on the next BMPS entry.
         */
        if (FALSE == hdd_enter_bmps && (BMPS == pmcGetPmcState(pHddCtx->hHal)))
        {
             hdd_enter_bmps = TRUE;
-
-           /* If device was already in BMPS, and dynamic DTIM is set,
-            * exit(set the device to full power) and enter BMPS again
-            * to reflect new DTIM value */
-           wlan_hdd_enter_bmps(pAdapter, DRIVER_POWER_MODE_ACTIVE);
-
-           wlan_hdd_enter_bmps(pAdapter, DRIVER_POWER_MODE_AUTO);
-
            pHddCtx->hdd_ignore_dtim_enabled = TRUE;
        }
 #ifdef SUPPORT_EARLY_SUSPEND_STANDBY_DEEPSLEEP
@@ -1430,9 +1424,9 @@ void hdd_resume_wlan(void)
       return;
    }
    
-   if (pHddCtx->isLogpInProgress) {
+   if (0 != wlan_hdd_validate_context(pHddCtx)) {
       hddLog(VOS_TRACE_LEVEL_INFO,
-             "%s: Ignore resume wlan, LOGP in progress!", __func__);
+             "%s: Ignore resume wlan, HDD context not ready!", __func__);
       return;
    }
 
