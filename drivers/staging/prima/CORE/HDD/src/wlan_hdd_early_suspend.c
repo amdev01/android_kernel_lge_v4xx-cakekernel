@@ -740,15 +740,32 @@ void hdd_conf_ns_offload(hdd_adapter_t *pAdapter, int fenable)
             }
             if (fenable == 1)
             {
-                // Register IPv6 notifier to notify if any change in IP
+                // Register IPv6 notifier once to notify if any change in IP
                 // So that we can reconfigure the offload parameters
-                pAdapter->ipv6_notifier.notifier_call =
-                             wlan_hdd_ipv6_changed;
-                ret = register_inet6addr_notifier(&pAdapter->ipv6_notifier);
-                if (ret)
+                mutex_lock(&pAdapter->notifier_lock);
+                if (!test_and_set_bit(IPV6_NOTIFIER_REGISTERED,
+                                      &pAdapter->event_flags))
                 {
-                    hddLog(LOGE, FL("Failed to register IPv6 notifier"));
+                    pAdapter->ipv6_notifier.notifier_call =
+                                 wlan_hdd_ipv6_changed;
+                    ret = register_inet6addr_notifier(&pAdapter->ipv6_notifier);
+                    if (ret)
+                    {
+                        clear_bit(IPV6_NOTIFIER_REGISTERED,
+                                  &pAdapter->event_flags);
+                        hddLog(LOGE, FL("Failed to register IPv6 notifier"));
+                    }
+                    else
+                    {
+                        hddLog(VOS_TRACE_LEVEL_INFO,
+                               FL("Registered IPv6 notifier"));
+                    }
                 }
+                else
+                {
+                    hddLog(LOG1, FL("IPv6 notifier already registered"));
+                }
+                mutex_unlock(&pAdapter->notifier_lock);
             }
         }
         else
@@ -761,7 +778,21 @@ void hdd_conf_ns_offload(hdd_adapter_t *pAdapter, int fenable)
     else
     {
         //Disable NSOffload
-        unregister_inet6addr_notifier(&pAdapter->ipv6_notifier);
+        mutex_lock(&pAdapter->notifier_lock);
+        if (test_and_clear_bit(IPV6_NOTIFIER_REGISTERED,
+                               &pAdapter->event_flags))
+        {
+            ret = unregister_inet6addr_notifier(&pAdapter->ipv6_notifier);
+            if (ret)
+            {
+                hddLog(LOGE, FL("Failed to unregister IPv6 notifier"));
+            }
+            else
+            {
+                hddLog(VOS_TRACE_LEVEL_INFO, FL("Unregistered IPv6 notifier"));
+            }
+        }
+        mutex_unlock(&pAdapter->notifier_lock);
         vos_mem_zero((void *)&offLoadRequest, sizeof(tSirHostOffloadReq));
         offLoadRequest.enableOrDisable = SIR_OFFLOAD_DISABLE;
         offLoadRequest.offloadType =  SIR_IPV6_NS_OFFLOAD;
@@ -777,6 +808,55 @@ void hdd_conf_ns_offload(hdd_adapter_t *pAdapter, int fenable)
     return;
 }
 #endif
+
+void hdd_cleanup_offload_notifiers(hdd_adapter_t *pAdapter)
+{
+    if (NULL == pAdapter)
+        return;
+
+    mutex_lock(&pAdapter->notifier_lock);
+#ifdef WLAN_NS_OFFLOAD
+    if (test_and_clear_bit(IPV6_NOTIFIER_REGISTERED,
+                           &pAdapter->event_flags))
+    {
+        int ret = unregister_inet6addr_notifier(&pAdapter->ipv6_notifier);
+        if (ret)
+        {
+            hddLog(LOGE, FL("Failed to unregister IPv6 notifier"));
+        }
+        else
+        {
+            hddLog(VOS_TRACE_LEVEL_INFO, FL("Unregistered IPv6 notifier"));
+        }
+    }
+#endif
+    if (test_and_clear_bit(IPV4_NOTIFIER_REGISTERED,
+                           &pAdapter->event_flags))
+    {
+        int ret = unregister_inetaddr_notifier(&pAdapter->ipv4_notifier);
+        if (ret)
+        {
+            hddLog(LOGE, FL("Failed to unregister IPv4 notifier"));
+        }
+        else
+        {
+            hddLog(VOS_TRACE_LEVEL_INFO, FL("Unregistered IPv4 notifier"));
+        }
+    }
+    mutex_unlock(&pAdapter->notifier_lock);
+
+    if ((WLAN_HDD_INFRA_STATION == pAdapter->device_mode) ||
+        (WLAN_HDD_P2P_CLIENT == pAdapter->device_mode) ||
+        (WLAN_HDD_P2P_DEVICE == pAdapter->device_mode))
+    {
+#ifdef WLAN_OPEN_SOURCE
+        cancel_work_sync(&pAdapter->ipv4NotifierWorkQueue);
+#ifdef WLAN_NS_OFFLOAD
+        cancel_work_sync(&pAdapter->ipv6NotifierWorkQueue);
+#endif
+#endif
+    }
+}
 
 void hdd_ipv4_notifier_work_queue(struct work_struct *work)
 {
@@ -929,21 +1009,52 @@ VOS_STATUS hdd_conf_arp_offload(hdd_adapter_t *pAdapter, int fenable)
 
        if (fenable == 1)
        {
-           // Register IPv4 notifier to notify if any change in IP
+           // Register IPv4 notifier once to notify if any change in IP
            // So that we can reconfigure the offload parameters
-           pAdapter->ipv4_notifier.notifier_call =
-                         wlan_hdd_ipv4_changed;
-           ret = register_inetaddr_notifier(&pAdapter->ipv4_notifier);
-           if (ret)
+           mutex_lock(&pAdapter->notifier_lock);
+           if (!test_and_set_bit(IPV4_NOTIFIER_REGISTERED,
+                                 &pAdapter->event_flags))
            {
-               hddLog(LOGE, FL("Failed to register IPv4 notifier"));
+               pAdapter->ipv4_notifier.notifier_call =
+                             wlan_hdd_ipv4_changed;
+               ret = register_inetaddr_notifier(&pAdapter->ipv4_notifier);
+               if (ret)
+               {
+                   clear_bit(IPV4_NOTIFIER_REGISTERED,
+                             &pAdapter->event_flags);
+                   hddLog(LOGE, FL("Failed to register IPv4 notifier"));
+               }
+               else
+               {
+                   hddLog(VOS_TRACE_LEVEL_INFO,
+                          FL("Registered IPv4 notifier"));
+               }
            }
+           else
+           {
+               hddLog(LOG1, FL("IPv4 notifier already registered"));
+           }
+           mutex_unlock(&pAdapter->notifier_lock);
        }
        return VOS_STATUS_SUCCESS;
    }
    else
    {
-       unregister_inetaddr_notifier(&pAdapter->ipv4_notifier);
+       mutex_lock(&pAdapter->notifier_lock);
+       if (test_and_clear_bit(IPV4_NOTIFIER_REGISTERED,
+                              &pAdapter->event_flags))
+       {
+           ret = unregister_inetaddr_notifier(&pAdapter->ipv4_notifier);
+           if (ret)
+           {
+               hddLog(LOGE, FL("Failed to unregister IPv4 notifier"));
+           }
+           else
+           {
+               hddLog(VOS_TRACE_LEVEL_INFO, FL("Unregistered IPv4 notifier"));
+           }
+       }
+       mutex_unlock(&pAdapter->notifier_lock);
        vos_mem_zero((void *)&offLoadRequest, sizeof(tSirHostOffloadReq));
        offLoadRequest.enableOrDisable = SIR_OFFLOAD_DISABLE;
        offLoadRequest.offloadType =  SIR_IPV4_ARP_REPLY_OFFLOAD;

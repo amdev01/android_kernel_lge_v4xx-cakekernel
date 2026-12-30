@@ -108,6 +108,8 @@
 #define SOFTAP_BSS_STARTED     (4)
 #define DEVICE_IFACE_OPENED    (5)
 #define TDLS_INIT_DONE         (6)
+#define IPV4_NOTIFIER_REGISTERED (7)
+#define IPV6_NOTIFIER_REGISTERED (8)
 
 /** Maximum time(ms)to wait for disconnect to complete **/
 #define WLAN_WAIT_TIME_DISCONNECT  500
@@ -837,6 +839,9 @@ struct hdd_adapter_s
    struct notifier_block ipv4_notifier;
    struct work_struct  ipv4NotifierWorkQueue;
 
+   /** Serializes IPv4/IPv6 notifier registration and unregistration */
+   struct mutex notifier_lock;
+
    //TODO Move this to sta Ctx
    struct wireless_dev wdev ;
    struct cfg80211_scan_request *request ; 
@@ -1336,6 +1341,7 @@ int wlan_hdd_setIPv6Filter(hdd_context_t *pHddCtx, tANI_U8 filterType, tANI_U8 s
 #ifdef WLAN_NS_OFFLOAD
 void hdd_ipv6_notifier_work_queue(struct work_struct *work);
 #endif
+void hdd_cleanup_offload_notifiers(hdd_adapter_t *pAdapter);
 
 #ifdef CONFIG_ENABLE_LINUX_REG
 void hdd_checkandupdate_phymode( hdd_context_t *pHddCtx);

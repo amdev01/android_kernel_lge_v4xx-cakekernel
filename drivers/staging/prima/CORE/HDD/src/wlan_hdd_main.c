@@ -5242,6 +5242,7 @@ static hdd_adapter_t* hdd_alloc_station_adapter( hdd_context_t *pHddCtx, tSirMac
       init_completion(&pHddCtx->rx_sus_event_var);
       init_completion(&pAdapter->ula_complete);
       init_completion(&pAdapter->change_country_code);
+      mutex_init(&pAdapter->notifier_lock);
 
 #ifdef FEATURE_WLAN_BATCH_SCAN
       init_completion(&pAdapter->hdd_set_batch_scan_req_var);
@@ -5586,6 +5587,8 @@ void hdd_cleanup_adapter( hdd_context_t *pHddCtx, hdd_adapter_t *pAdapter, tANI_
    }
 
    pWlanDev = pAdapter->dev;
+
+   hdd_cleanup_offload_notifiers(pAdapter);
 
 #ifdef FEATURE_WLAN_BATCH_SCAN
    if ((pAdapter->device_mode == WLAN_HDD_INFRA_STATION)
